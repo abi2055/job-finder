@@ -4,10 +4,15 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
+
+
+GITHUB_HOSTS = {"api.github.com", "raw.githubusercontent.com"}
+MAX_RETRY_WAIT_SECONDS = 60.0
 
 
 class FetchError(RuntimeError):
@@ -33,11 +38,8 @@ class HttpClient:
     default_headers: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        token = os.getenv("GITHUB_TOKEN")
         self.default_headers.setdefault("User-Agent", "job-notifier/0.1")
         self.default_headers.setdefault("Accept", "application/json, text/plain, */*")
-        if token:
-            self.default_headers.setdefault("Authorization", f"Bearer {token}")
 
     def get(
         self,
@@ -50,7 +52,7 @@ class HttpClient:
             separator = "&" if "?" in url else "?"
             url = f"{url}{separator}{urlencode(query)}"
 
-        request_headers = {**self.default_headers, **(headers or {})}
+        request_headers = {**self.default_headers, **_github_auth(url), **(headers or {})}
         last_error: Exception | None = None
 
         for attempt in range(self.max_retries + 1):
@@ -66,15 +68,35 @@ class HttpClient:
                     )
             except HTTPError as error:
                 body = error.read().decode("utf-8", errors="replace")
-                if error.code < 500 or attempt >= self.max_retries:
+                retryable = error.code == 429 or error.code >= 500
+                if not retryable or attempt >= self.max_retries:
                     raise FetchError(f"GET {url} failed with HTTP {error.code}: {body[:500]}") from error
                 last_error = error
-            except URLError as error:
+                if error.code == 429:
+                    time.sleep(_retry_after_seconds(error.headers.get("Retry-After")))
+                    continue
+            except (OSError, HTTPException) as error:  # URLError, timeouts, dropped connections
                 if attempt >= self.max_retries:
-                    raise FetchError(f"GET {url} failed: {error.reason}") from error
+                    raise FetchError(f"GET {url} failed: {getattr(error, 'reason', error)}") from error
                 last_error = error
 
             time.sleep(self.backoff_seconds * (attempt + 1))
 
         raise FetchError(f"GET {url} failed: {last_error}")
 
+
+def _github_auth(url: str) -> dict[str, str]:
+    """Send GITHUB_TOKEN to GitHub only: other APIs reject it, and must never see it."""
+    token = os.getenv("GITHUB_TOKEN")
+    parsed = urlparse(url)
+    if token and parsed.scheme == "https" and parsed.hostname in GITHUB_HOSTS:
+        return {"Authorization": f"Bearer {token}"}
+    return {}
+
+
+def _retry_after_seconds(value: str | None) -> float:
+    try:
+        seconds = float(value) if value else 20.0
+    except ValueError:
+        seconds = 20.0
+    return min(max(seconds, 1.0), MAX_RETRY_WAIT_SECONDS)

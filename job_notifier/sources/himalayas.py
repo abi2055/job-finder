@@ -4,33 +4,47 @@ from job_notifier.http_client import HttpClient
 from job_notifier.models import SourceResult
 from job_notifier.sources.base import JobSource
 
+BROWSE_URL = "https://himalayas.app/jobs/api"
+SEARCH_URL = "https://himalayas.app/jobs/api/search"
+SEARCH_PARAMS = (
+    "q",
+    "country",
+    "worldwide",
+    "seniority",
+    "employment_type",
+    "company",
+    "timezone",
+    "sort",
+)
+
 
 class HimalayasSource(JobSource):
-    """Fetches remote jobs from Himalayas.app API.
+    """Fetches remote jobs from the public Himalayas API (no key needed).
 
-    Free public API with no authentication required.
-    Supports browsing all jobs or searching with filters.
+    Any search parameter in the config switches from the browse feed to search.
+    Search returns 20 jobs a page; `max_pages` (default 1) sets how many to read.
     """
+
     source_type = "himalayas"
 
     def fetch(self, client: HttpClient) -> SourceResult:
-        # Determine if this is a search or browse request
-        use_search = any(key in self.config for key in ["q", "country", "seniority", "employment_type"])
+        params = {key: str(self.config[key]) for key in SEARCH_PARAMS if key in self.config}
+        url = SEARCH_URL if params else BROWSE_URL
+        max_pages = int(self.config.get("max_pages", 1)) if params else 1
 
-        if use_search:
-            url = "https://himalayas.app/jobs/api/search"
-        else:
-            url = "https://himalayas.app/jobs/api"
-
-        # Build query parameters from config
-        query_params = {"limit": "20"}  # Max limit per request
-
-        # Add search/filter parameters if provided
-        for param in ["q", "country", "worldwide", "seniority", "employment_type", "company", "timezone", "sort", "page", "cursor"]:
-            if param in self.config:
-                query_params[param] = str(self.config[param])
-
-        response = client.get(url, query=query_params)
+        jobs: dict[str, dict] = {}
+        for page in range(1, max_pages + 1):
+            query = {"limit": "20", **params}
+            if page > 1:
+                query["page"] = str(page)
+            response = client.get(url, query=query)
+            payload = response.json()
+            page_jobs = payload.get("jobs") or []
+            # Results can shift between pages, so dedupe. A short page is not the end.
+            for job in page_jobs:
+                jobs.setdefault(str(job.get("guid") or job.get("applicationLink")), job)
+            if not page_jobs:
+                break
 
         return SourceResult.from_response(
             source_name=self.name,
@@ -38,5 +52,5 @@ class HimalayasSource(JobSource):
             url=response.url,
             status=response.status,
             content_type=response.headers.get("Content-Type"),
-            payload=response.json(),
+            payload={**payload, "jobs": list(jobs.values())},
         )

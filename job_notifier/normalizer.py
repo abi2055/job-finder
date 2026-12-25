@@ -11,8 +11,6 @@ from urllib.parse import parse_qs, urlparse
 from job_notifier.models import SourceResult
 
 EARLY_CAREER_TERMS = (
-    "intern",
-    "internship",
     "co-op",
     "coop",
     "student",
@@ -24,6 +22,8 @@ EARLY_CAREER_TERMS = (
     "entry level",
     "apprentice",
 )
+# "intern" as a word, so "internal" and "international" don't count.
+INTERN_PATTERN = re.compile(r"\bintern(s|ships?)?\b", re.I)
 TECH_TERMS = (
     "software",
     "developer",
@@ -130,7 +130,7 @@ class NormalizedJob:
 
 def iter_normalized_jobs(result: SourceResult, *, seen_at: datetime) -> list[NormalizedJob]:
     jobs: list[NormalizedJob] = []
-    for index, payload in enumerate(_job_payloads(result.payload)):
+    for index, payload in enumerate(job_payloads(result.payload)):
         if not isinstance(payload, dict):
             continue
         normalized = normalize_job(result, payload, index=index, seen_at=seen_at)
@@ -150,6 +150,10 @@ def normalize_job(
         return _normalize_greenhouse(result, payload, index=index, seen_at=seen_at)
     if result.source_type == "lever":
         return _normalize_lever(result, payload, index=index, seen_at=seen_at)
+    if result.source_type == "ashby":
+        return _normalize_ashby(result, payload, index=index, seen_at=seen_at)
+    if result.source_type == "himalayas":
+        return _normalize_himalayas(result, payload, index=index, seen_at=seen_at)
     return _normalize_generic(result, payload, index=index, seen_at=seen_at)
 
 
@@ -236,6 +240,85 @@ def _normalize_lever(
         date_updated_at=_parse_datetime(payload.get("updatedAt") or payload.get("createdAt")),
     )
     return job if _is_tech_early_career_job(job) else None
+
+
+def _normalize_ashby(
+    result: SourceResult,
+    payload: dict[str, Any],
+    *,
+    index: int,
+    seen_at: datetime,
+) -> NormalizedJob | None:
+    secondary = payload.get("secondaryLocations")
+    secondary_locations = [
+        _nested_string(location, "location")
+        for location in (secondary if isinstance(secondary, list) else [])
+    ]
+    address = payload.get("address")
+    country = _nested_string(
+        address.get("postalAddress") if isinstance(address, dict) else None, "addressCountry"
+    )
+    published_at = _parse_datetime(payload.get("publishedAt"))
+
+    job = _build_job(
+        result,
+        payload,
+        index=index,
+        seen_at=seen_at,
+        upstream_source="ashby",
+        external_id=_string_or_none(payload.get("id")),
+        company_name=_company_from_source_name(result.source_name),
+        company_url=_ashby_board_url(result.url),
+        title=_string_or_none(payload.get("title")),
+        employment_type=_extract_employment_type(payload),
+        job_url=_string_or_none(payload.get("jobUrl") or payload.get("applyUrl")),
+        category=_string_or_none(payload.get("team") or payload.get("department")),
+        locations=[_string_or_none(payload.get("location")), *secondary_locations, country],
+        terms=_list_value(payload.get("employmentType")),
+        degrees=[],
+        sponsorship=None,
+        active=True,
+        is_visible=_bool_or_none(payload.get("isListed")),
+        date_posted_at=published_at,
+        date_updated_at=published_at,
+    )
+    return job if _is_tech_early_career_job(job) else None
+
+
+def _normalize_himalayas(
+    result: SourceResult,
+    payload: dict[str, Any],
+    *,
+    index: int,
+    seen_at: datetime,
+) -> NormalizedJob:
+    slug = _string_or_none(payload.get("companySlug"))
+    categories = payload.get("parentCategories")
+    published_at = _parse_datetime(payload.get("pubDate"))
+
+    return _build_job(
+        result,
+        payload,
+        index=index,
+        seen_at=seen_at,
+        upstream_source="himalayas",
+        external_id=_string_or_none(payload.get("guid")),
+        company_name=_string_or_none(payload.get("companyName")),
+        company_url=f"https://himalayas.app/companies/{slug}" if slug else None,
+        title=_string_or_none(payload.get("title")),
+        employment_type=_extract_employment_type(payload),
+        job_url=_string_or_none(payload.get("applicationLink") or payload.get("guid")),
+        category=_first_string(categories) if isinstance(categories, list) else None,
+        # No restriction means the role is open worldwide.
+        locations=_list_value(payload.get("locationRestrictions")) or ["Worldwide"],
+        terms=[],
+        degrees=[],
+        sponsorship=None,
+        active=True,
+        is_visible=True,
+        date_posted_at=published_at,
+        date_updated_at=published_at,
+    )
 
 
 def _normalize_generic(
@@ -374,7 +457,9 @@ def _is_open_job(job: NormalizedJob) -> bool:
 def _is_tech_early_career_job(job: NormalizedJob) -> bool:
     text = _job_search_text(job)
     title_text = (job.title or "").casefold()
-    has_early_career_signal = any(term in text for term in EARLY_CAREER_TERMS)
+    has_early_career_signal = bool(INTERN_PATTERN.search(text)) or any(
+        term in text for term in EARLY_CAREER_TERMS
+    )
     has_tech_signal = any(term in title_text for term in TECH_TERMS)
     has_seniority_exclusion = any(term in text for term in SENIORITY_EXCLUSIONS)
     has_non_tech_exclusion = any(term in text for term in NON_TECH_EXCLUSIONS)
@@ -402,7 +487,7 @@ def _job_search_text(job: NormalizedJob) -> str:
     ).casefold()
 
 
-def _job_payloads(payload: Any) -> list[Any]:
+def job_payloads(payload: Any) -> list[Any]:
     if isinstance(payload, list):
         return payload
     if isinstance(payload, dict):
@@ -498,8 +583,13 @@ def _lever_site_url(url: str) -> str | None:
     return f"https://jobs.lever.co/{match.group(1)}"
 
 
+def _ashby_board_url(url: str) -> str | None:
+    match = re.search(r"/job-board/([^/?]+)", url)
+    return f"https://jobs.ashbyhq.com/{match.group(1)}" if match else None
+
+
 def _company_from_source_name(source_name: str) -> str:
-    cleaned = re.sub(r"_(greenhouse|lever|board|jobs|postings)$", "", source_name, flags=re.I)
+    cleaned = re.sub(r"_(greenhouse|lever|ashby|board|jobs|postings)$", "", source_name, flags=re.I)
     return cleaned.replace("_", " ").replace("-", " ").title()
 
 
@@ -574,7 +664,7 @@ def _extract_employment_type(payload: dict[str, Any]) -> str | None:
     title = _string_or_none(payload.get("title") or payload.get("text"))
     if title:
         title_lower = title.lower()
-        if "intern" in title_lower or "co-op" in title_lower or "coop" in title_lower:
+        if INTERN_PATTERN.search(title_lower) or "co-op" in title_lower or "coop" in title_lower:
             return "Internship"
 
     return None

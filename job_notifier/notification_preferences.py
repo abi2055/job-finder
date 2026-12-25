@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -176,6 +177,12 @@ def _latest_timestamp(job: dict[str, Any]) -> float | None:
 
 
 def _contains(text: str, value: str) -> bool:
+    """Substring match, except short acronyms and "Intern" match whole words.
+
+    Otherwise "AI" matches "Retail", "HR" matches "Chrome" and "Intern" matches "Internal".
+    """
+    if value.casefold() == "intern" or (value.isalpha() and value.isupper() and len(value) <= 4):
+        return re.search(rf"(?<![a-z0-9]){re.escape(value)}s?(?![a-z0-9])", text, re.I) is not None
     return value.casefold() in text.casefold()
 
 

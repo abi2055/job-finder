@@ -7,6 +7,11 @@
       "limit": 25
     },
     {
+      "title": "Startup Company Boards (Intern + New Grad)",
+      "profile": "startup_company_boards",
+      "limit": 50
+    },
+    {
       "title": "Startup Internships",
       "profile": "startup_internships",
       "limit": 25
@@ -37,6 +42,9 @@
             "Data",
             "Machine Learning",
             "ML",
+            "MLOps",
+            "GenAI",
+            "LLM",
             "AI",
             "Artificial Intelligence",
             "Computer Science",
@@ -142,6 +150,9 @@
             "Data",
             "Machine Learning",
             "ML",
+            "MLOps",
+            "GenAI",
+            "LLM",
             "AI",
             "Artificial Intelligence",
             "Computer Science",
@@ -243,6 +254,9 @@
             "Data",
             "Machine Learning",
             "ML",
+            "MLOps",
+            "GenAI",
+            "LLM",
             "AI",
             "Artificial Intelligence",
             "Computer Science",
@@ -308,7 +322,7 @@
       ]
     },
     "startup_fulltime": {
-      "description": "Tech full-time jobs from startup job boards (YC companies, Himalayas, Startup.jobs).",
+      "description": "Entry-level tech full-time jobs from startup job boards (Himalayas, Startup.jobs).",
       "max_age_hours": null,
       "include_any": [
         {
@@ -321,6 +335,9 @@
             "Data",
             "Machine Learning",
             "ML",
+            "MLOps",
+            "GenAI",
+            "LLM",
             "AI",
             "Artificial Intelligence",
             "Computer Science",
@@ -344,8 +361,12 @@
         {
           "source_type": [
             "himalayas",
-            "startupjobs",
-            "ycombinator"
+            "startupjobs"
+          ]
+        },
+        {
+          "employment_type": [
+            "Full-time"
           ]
         }
       ],
@@ -354,6 +375,86 @@
         "Intern",
         "Co-op",
         "Coop",
+        "CFO",
+        "Finance",
+        "Financial",
+        "Accounting",
+        "Sales",
+        "Marketing",
+        "Legal",
+        "HR",
+        "Human Resources",
+        "Customer Success",
+        "Operations",
+        "Hardware",
+        "Electrical",
+        "Mechanical",
+        "Manufacturing",
+        "Industrial",
+        "Aerospace",
+        "Firmware",
+        "Silicon",
+        "ASIC",
+        "FPGA",
+        "PCB",
+        "Interconnect",
+        "Medical",
+        "Physician",
+        "Nurse",
+        "Healthcare",
+        "Clinical",
+        "Senior",
+        "Sr.",
+        "Staff",
+        "Principal",
+        "Director",
+        "Head of"
+      ]
+    },
+    "startup_company_boards": {
+      "description": "Internship and new-grad tech roles straight from startups' own Ashby job boards.",
+      "max_age_hours": null,
+      "include_any": [
+        {
+          "title": [
+            "Software",
+            "Developer",
+            "Frontend",
+            "Backend",
+            "Full Stack",
+            "Data",
+            "Machine Learning",
+            "ML",
+            "MLOps",
+            "GenAI",
+            "LLM",
+            "AI",
+            "Artificial Intelligence",
+            "Computer Science",
+            "Product Manager",
+            "Product Management",
+            "QA",
+            "Quality Assurance",
+            "Test",
+            "Research",
+            "Security",
+            "Cloud",
+            "DevOps",
+            "SRE",
+            "Infrastructure",
+            "Engineer",
+            "Engineering"
+          ]
+        }
+      ],
+      "include_all": [
+        {
+          "source_type": [
+            "ashby"
+          ]
+        }
+      ],
+      "exclude_text": [
         "CFO",
         "Finance",
         "Financial",

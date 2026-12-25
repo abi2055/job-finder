@@ -129,15 +129,15 @@ Main tables:
 - `greenhouse`: fetches published public jobs from Greenhouse Job Board API via `boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`.
 - `lever`: fetches published public jobs from Lever Postings API via `api.lever.co/v0/postings/{company}?mode=json`.
 - `ashby`: fetches published public jobs from Ashby ATS API via `api.ashbyhq.com/posting-api/job-board/{company}`.
-- `ycombinator`: fetches Y Combinator companies with hiring status from `api.ycombinator.com/v0.1/companies`. Returns company data with `isHiring` flags rather than individual job postings.
-- `himalayas`: fetches remote jobs from Himalayas.app API via `himalayas.app/jobs/api`. Free public API with no authentication required. Supports filtering by seniority, employment type, location, etc.
-- `startupjobs`: fetches startup jobs from Startup.jobs API via `api.startup.jobs/v1/jobs`. **Requires free API key** (`STARTUPJOBS_API_KEY` environment variable).
+- `ycombinator`: fetches Y Combinator companies with hiring status from `api.ycombinator.com/v0.1/companies`. Returns company data with `isHiring` flags rather than individual job postings, so it is not in the default sources.
+- `himalayas`: fetches remote jobs from Himalayas.app API via `himalayas.app/jobs/api`. Free public API with no authentication required. Filter with `q`, `country`, `seniority`, `employment_type`; set `max_pages` to read more than the first 20 results.
+- `startupjobs`: fetches startup jobs from Startup.jobs API via `api.startup.jobs/v1/jobs`. **Requires free API key** (`STARTUPJOBS_API_KEY` environment variable). Filter with `q`, `role`, `employment_type`, `country`; set `max_pages` to read more than 50 results. Limited to 20 requests a minute.
 
 Default fetches include the GitHub internship repos plus a curated set of verified Greenhouse/Lever boards in `job_notifier/ats_sources.json`. That ATS list was seeded from `big_tech_internship_companies.txt`; companies without a public Greenhouse/Lever board, or with ambiguous board slugs, are intentionally omitted.
 
 The database writer normalizes GitHub, Greenhouse, and Lever jobs into the same query columns while preserving the original record in `raw_payload`. Dedupe is based on a canonical job key, preferring canonical job URLs when available, so repeated fetches and overlapping GitHub/ATS postings do not flood the database or email digest. Jobs marked closed/inactive are filtered before storage, and database rows not seen again are removed after `--stale-after-days` days, defaulting to `14`.
 
-Company ATS boards are broad, so Greenhouse and Lever jobs pass an additional relevance gate before storage/email: they must look like tech internships, co-ops, new-grad, graduate, or early-career roles. Senior/staff/manager/director and non-tech sales, finance, legal, HR, support, and operations roles are excluded.
+Company ATS boards are broad, so Greenhouse, Lever and Ashby jobs pass an additional relevance gate before storage/email: they must look like tech internships, co-ops, new-grad, graduate, or early-career roles. Senior/staff/manager/director and non-tech sales, finance, legal, HR, support, and operations roles are excluded.
 
 ## Scheduled Email Notifications
 

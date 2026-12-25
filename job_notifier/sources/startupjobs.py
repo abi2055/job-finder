@@ -6,12 +6,18 @@ from job_notifier.http_client import FetchError, HttpClient
 from job_notifier.models import SourceResult
 from job_notifier.sources.base import JobSource
 
+MAX_PAGE_SIZE = 50
+SEARCH_PARAMS = ("q", "role", "employment_type", "workplace_type", "country")
+
 
 class StartupJobsSource(JobSource):
     """Fetches startup jobs from startup.jobs API.
 
     Requires: STARTUPJOBS_API_KEY environment variable
     Get a free API key at: https://startup.jobs/account/api_keys
+
+    The API silently ignores parameters it doesn't know, allows at most 50 jobs a
+    page and 20 requests a minute. `max_pages` (default 1) sets how many to read.
     """
     source_type = "startupjobs"
 
@@ -25,19 +31,18 @@ class StartupJobsSource(JobSource):
 
         url = "https://api.startup.jobs/v1/jobs"
 
-        # Build query parameters from config
-        query_params = {"limit": "100"}  # Default limit
-
-        # Allow filtering by role, workplace_type, etc.
-        if "role" in self.config:
-            query_params["role"] = str(self.config["role"])
-        if "workplace_type" in self.config:
-            query_params["workplace_type"] = str(self.config["workplace_type"])
-        if "limit" in self.config:
-            query_params["limit"] = str(self.config["limit"])
-
+        params = {key: str(self.config[key]) for key in SEARCH_PARAMS if key in self.config}
+        params["limit"] = str(min(int(self.config.get("limit", MAX_PAGE_SIZE)), MAX_PAGE_SIZE))
         headers = {"Authorization": f"Bearer {api_key}"}
-        response = client.get(url, headers=headers, query=query_params)
+
+        jobs: list[dict] = []
+        for _ in range(int(self.config.get("max_pages", 1))):
+            response = client.get(url, headers=headers, query=params)
+            payload = response.json()
+            jobs.extend(payload.get("data") or [])
+            if not payload.get("has_more") or not payload.get("next_cursor"):
+                break
+            params["starting_after"] = str(payload["next_cursor"])
 
         return SourceResult.from_response(
             source_name=self.name,
@@ -45,5 +50,5 @@ class StartupJobsSource(JobSource):
             url=response.url,
             status=response.status,
             content_type=response.headers.get("Content-Type"),
-            payload=response.json(),
+            payload={**payload, "data": jobs},
         )

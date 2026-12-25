@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from job_notifier.models import SourceResult
-from job_notifier.normalizer import iter_normalized_jobs
+from job_notifier.normalizer import iter_normalized_jobs, job_payloads
 from job_notifier.notification_preferences import (
     NotificationProfile,
     NotificationSection,
@@ -303,11 +303,7 @@ def _build_gzip_attachment(output_path: Path) -> dict[str, str]:
 
 
 def _job_count(payload: Any) -> int:
-    if isinstance(payload, list):
-        return sum(1 for job in payload if isinstance(job, dict))
-    if isinstance(payload, dict) and isinstance(payload.get("jobs"), list):
-        return sum(1 for job in payload["jobs"] if isinstance(job, dict))
-    return 0
+    return sum(1 for job in job_payloads(payload) if isinstance(job, dict))
 
 
 def _latest_timestamp(job: dict[str, Any]) -> float:
